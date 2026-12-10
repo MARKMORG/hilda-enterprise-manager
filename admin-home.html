@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Home | Hilda Enterprise</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .launcher-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 40px; }
+        .launcher-card { 
+            background: var(--white); 
+            padding: 50px 30px; 
+            border-radius: 20px; 
+            text-align: center; 
+            cursor: pointer; 
+            transition: all 0.3s ease; 
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); 
+            text-decoration: none; 
+            color: var(--primary);
+            border: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .launcher-card:hover { 
+            transform: translateY(-5px); 
+            box-shadow: 0 15px 30px -5px rgba(0,0,0,0.1); 
+            border-color: var(--accent); 
+        }
+        .icon-wrapper {
+            width: 80px;
+            height: 80px;
+            background: #FFFBEB;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+        .launcher-card i { font-size: 36px; color: var(--accent); }
+        .launcher-card h2 { margin-bottom: 12px; font-size: 22px; font-weight: 700;}
+        .launcher-card p { color: var(--text-light); font-size: 14px; line-height: 1.6; }
+        @media (max-width: 600px) { .launcher-grid { grid-template-columns: 1fr; gap: 20px; } }
+    </style>
+</head>
+<body>
+    <div class="app-container" style="max-width: 900px;">
+        <div class="header">
+            <h2>👑 Admin Dashboard</h2>
+            <button id="logoutBtn" class="logout-btn">Logout</button>
+        </div>
+
+        <div class="launcher-grid">
+            <!-- Option 1: Management -->
+            <a href="admin.html" class="launcher-card">
+                <div class="icon-wrapper">
+                    <i class="fas fa-store"></i>
+                </div>
+                <h2>Manage Store</h2>
+                <p>Add products, generate QR codes, manage staff, and view real-time inventory.</p>
+            </a>
+
+            <!-- Option 2: Direct Sale -->
+            <a href="pos.html" class="launcher-card">
+                <div class="icon-wrapper">
+                    <i class="fas fa-cash-register"></i>
+                </div>
+                <h2>Sale Terminal</h2>
+                <p>Go directly to the POS to scan items, process cash sales, and print receipts.</p>
+            </a>
+        </div>
+    </div>
+
+    <script type="module">
+        import { auth } from './app.js';
+        import { signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+
+        document.getElementById('logoutBtn').addEventListener('click', () => {
+            signOut(auth).then(() => { window.location.href = 'login.html'; });
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Point of Sale | Hilda Enterprise</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://unpkg.com/html5-qrcode"></script>
+</head>
+<body>
+    <div class="app-container">
+        <div class="header">
+            <div id="navArea"></div>
+            <button id="logoutBtn" class="logout-btn">Logout</button>
+        </div>
+
+        <div class="card" style="text-align: center;">
+            <h3>Step 1: Scan Product QR</h3>
+
+            <div id="reader" style="width: 100%; max-width: 400px; margin: 0 auto 20px auto; border-radius: 10px; overflow: hidden; display: none;"></div>
+            <button onclick="window.startScanner()" id="startScanBtn" style="background: var(--secondary); margin-bottom: 20px;">📷 Open Camera Scanner</button>
+
+            <div class="form-group">
+                <label>Or Enter QR ID Manually</label>
+                <input type="text" id="scanInput" placeholder="e.g., HILDA-12345" style="font-size: 20px; text-align: center;">
+            </div>
+            <div class="form-group">
+                <label>Quantity</label>
+                <input type="number" id="qtyInput" value="1" min="1" style="font-size: 20px; text-align: center;">
+            </div>
+
+            <div id="productInfo" style="display:none; margin: 20px 0; padding: 15px; background: #e8f8f5; border-radius: 10px;">
+                <h3 id="dispName" style="color: var(--success); border:none; margin-bottom:5px;"></h3>
+                <h4 id="dispPrice" style="color: #666; margin-bottom:5px;"></h4>
+                <p id="dispStock" style="font-size: 14px; font-weight: bold;"></p>
+            </div>
+
+            <h3 style="margin-top: 20px;">Step 2: Complete Sale</h3>
+            <button class="pos-btn btn-cash" onclick="window.processSale()" style="padding: 25px; font-size: 24px;">💵 Complete Cash Sale</button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { db, auth } from './app.js';
+        import { collection, query, where, getDocs, addDoc, updateDoc, doc, increment, serverTimestamp, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+
+        const productsCol = collection(db, "products");
+        const salesCol = collection(db, "sales");
+
+        let currentProduct = null;
+        let html5QrCode = null;
+        let isAdmin = false;
+
+        // ===== TOAST SYSTEM =====
+        function showToast(message, type = 'success') {
+            let container = document.querySelector('.toast-container');
+            if (!container) {
+                container = document.createElement('div');
+                container.className = 'toast-container';
+                document.body.appendChild(container);
+            }
+
+            const icons = {
+                success: '✅',
+                error:   '❌',
+                warning: '⚠️',
+                info:    'ℹ️'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `toast toast-${type}`;
+            toast.innerHTML = `
+                <span class="toast-icon">${icons[type] || icons.info}</span>
+                <span>${message}</span>
+            `;
+
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.add('removing');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // --- SMART NAVIGATION (Based on Role) ---
+        onAuthStateChanged(auth, async (user) => {
+            if(user) {
+                const userDoc = await getDoc(doc(db, "users", user.uid));
+                const navArea = document.getElementById('navArea');
+
+                if(userDoc.exists() && userDoc.data().role === 'admin') {
+                    isAdmin = true;
+                    navArea.innerHTML = `<button onclick="window.location.href='admin-home.html'" style="width:auto; padding: 8px 15px; background: #666; margin:0; font-size:14px;">← Back to Menu</button>`;
+                } else {
+                    navArea.innerHTML = `<button onclick="window.location.href='admin.html'" style="width:auto; padding: 8px 15px; background: var(--primary); margin:0; font-size:14px;">📦 Manage Products</button>`;
+                }
+            }
+        });
+
+        document.getElementById('logoutBtn').addEventListener('click', () => {
+            signOut(auth).then(() => { window.location.href = 'login.html'; });
+        });
+
+        // --- CAMERA SCANNER LOGIC ---
+        window.startScanner = () => {
+            document.getElementById('reader').style.display = 'block';
+            document.getElementById('startScanBtn').style.display = 'none';
+
+            html5QrCode = new Html5Qrcode("reader");
+            html5QrCode.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: { width: 250, height: 250 } },
+                (decodedText) => {
+                    document.getElementById('scanInput').value = decodedText;
+                    lookupProduct(decodedText);
+                    stopScanner();
+                },
+                (errorMessage) => { /* ignore parse errors */ }
+            ).catch((err) => {
+                showToast("Camera error: " + err, "error");
+                document.getElementById('reader').style.display = 'none';
+                document.getElementById('startScanBtn').style.display = 'block';
+            });
+        };
+
+        function stopScanner() {
+            if (html5QrCode) {
+                html5QrCode.stop().then(() => {
+                    document.getElementById('reader').style.display = 'none';
+                    document.getElementById('startScanBtn').style.display = 'block';
+                }).catch(err => console.log(err));
+            }
+        }
+
+        // --- PRODUCT LOOKUP ---
+        document.getElementById('scanInput').addEventListener('input', (e) => {
+            const qrId = e.target.value.trim();
+            if (qrId.length > 5) lookupProduct(qrId);
+        });
+
+        async function lookupProduct(qrId) {
+            const q = query(productsCol, where("qrId", "==", qrId));
+            const snap = await getDocs(q);
+
+            if (!snap.empty) {
+                const docData = snap.docs[0];
+                currentProduct = { id: docData.id, ...docData.data() };
+
+                document.getElementById('productInfo').style.display = 'block';
+                document.getElementById('dispName').textContent = currentProduct.name;
+                document.getElementById('dispPrice').textContent = "Price: UGX " + currentProduct.price;
+                document.getElementById('dispStock').textContent = "Available: " + currentProduct.stock;
+                document.getElementById('dispStock').style.color = currentProduct.stock <= 5 ? "red" : "green";
+            } else {
+                document.getElementById('productInfo').style.display = 'none';
+                currentProduct = null;
+                if (qrId.length > 8) {
+                    showToast("Product not found. Check the QR ID.", "warning");
+                }
+            }
+        }
+
+        // --- PROCESS SALE ---
+        window.processSale = async () => {
+            if (!currentProduct) {
+                showToast("Please scan a valid product first.", "warning");
+                return;
+            }
+
+            const qty = parseInt(document.getElementById('qtyInput').value);
+            if (isNaN(qty) || qty < 1) {
+                showToast("Please enter a valid quantity.", "warning");
+                return;
+            }
+            if (qty > currentProduct.stock) {
+                showToast(`Not enough stock! Only ${currentProduct.stock} left.`, "error");
+                return;
+            }
+
+            const total = currentProduct.price * qty;
+
+            try {
+                await addDoc(salesCol, {
+                    productName: currentProduct.name,
+                    qty: qty,
+                    total: total,
+                    type: "Cash",
+                    timestamp: serverTimestamp()
+                });
+
+                const productRef = doc(db, "products", currentProduct.id);
+                await updateDoc(productRef, {
+                    stock: increment(-qty)
+                });
+
+                showToast(`Sale complete! ${currentProduct.name} x${qty} — UGX ${total}`, "success");
+
+                document.getElementById('scanInput').value = '';
+                document.getElementById('qtyInput').value = '1';
+                document.getElementById('productInfo').style.display = 'none';
+                currentProduct = null;
+
+            } catch (e) {
+                showToast("Sale failed: " + e.message, "error");
+            }
+        };
+    </script>
+</body>
+</html>
