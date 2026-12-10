@@ -5,24 +5,48 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Manage Store | Hilda Enterprise</title>
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- QR Code Library -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        /* Extra CSS specifically for the Ledger */
+        .ledger-scroll {
+            max-height: 450px;
+            overflow-y: auto;
+            padding-right: 10px;
+        }
+        .ledger-scroll::-webkit-scrollbar { width: 6px; }
+        .ledger-scroll::-webkit-scrollbar-track { background: var(--bg); border-radius: 4px; }
+        .ledger-scroll::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 4px; }
+        
+        .ledger-date-header {
+            background: var(--bg);
+            padding: 8px 12px;
+            border-radius: 6px;
+            color: var(--text-light);
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            margin: 15px 0 10px 0;
+            border-left: 4px solid var(--accent);
+        }
+        .ledger-table th { padding: 10px 8px; }
+        .ledger-table td { padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    </style>
 </head>
 <body>
     <div class="app-container">
         <div class="header">
             <div>
-                <button onclick="window.location.href='admin-home.html'" style="width:auto; padding: 8px 15px; background: var(--text-light); margin:0; font-size:14px;"><i class="fas fa-arrow-left"></i> Back to Menu</button>
-                <h2 style="margin-top: 15px;"><i class="fas fa-cogs" style="color: var(--accent);"></i> Store Management</h2>
+                <button onclick="window.location.href='admin-home.html'" style="width:auto; padding: 8px 15px; background: #666; margin:0; font-size:14px;">← Back to Menu</button>
+                <h2 style="margin-top: 15px;">⚙️ Store Management</h2>
             </div>
-            <button id="logoutBtn" class="logout-btn"><i class="fas fa-sign-out-alt"></i> Logout</button>
+            <button id="logoutBtn" class="logout-btn">Logout</button>
         </div>
 
         <div class="grid">
             <!-- Add Product Section -->
             <div class="card">
-                <h3><i class="fas fa-box-open"></i> Add New Product</h3>
+                <h3>📦 Add New Product</h3>
                 <div class="form-group">
                     <label>Product Name</label>
                     <input type="text" id="pName" placeholder="e.g. Mega Cups">
@@ -35,13 +59,13 @@
                     <label>Initial Stock Quantity</label>
                     <input type="number" id="pStock" placeholder="e.g. 24">
                 </div>
-                <button id="saveProductBtn"><i class="fas fa-save"></i> Save & Generate QR</button>
+                <button id="saveProductBtn">Save & Generate QR</button>
                 <div id="qrCodeContainer" style="margin-top: 20px; text-align: center;"></div>
             </div>
 
             <!-- Staff Management -->
             <div class="card" id="staffCard" style="display:none;">
-                <h3><i class="fas fa-users-cog"></i> Manage Staff (Attendants)</h3>
+                <h3>👥 Manage Staff (Attendants)</h3>
                 <div class="form-group">
                     <label>Attendant Email</label>
                     <input type="email" id="staffEmail" placeholder="attendant@gmail.com">
@@ -50,7 +74,8 @@
                     <label>Temporary Password</label>
                     <input type="text" id="staffPassword" placeholder="Min 6 characters">
                 </div>
-                <button id="addStaffBtn" style="background: var(--primary);"><i class="fas fa-user-plus"></i> Add Attendant</button>
+                
+                <button id="addStaffBtn" style="background: #D97706; margin-bottom: 20px;">Add Attendant</button>
                 
                 <table style="margin-top: 20px;">
                     <thead>
@@ -61,23 +86,28 @@
             </div>
         </div>
 
-        <div class="grid" style="margin-top: 25px;">
-            <!-- Recent Sales -->
+        <div class="grid" style="margin-top: 20px;">
+            <!-- Sales Ledger -->
             <div class="card">
-                <h3><i class="fas fa-receipt"></i> Recent Sales (Live)</h3>
-                <table>
-                    <thead><tr><th>Item</th><th>Amount</th><th>Time</th></tr></thead>
-                    <tbody id="salesBody"></tbody>
-                </table>
+                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--bg); padding-bottom: 12px; margin-bottom: 15px;">
+                    <h3 style="border: none; padding: 0; margin: 0;">🧾 Sales Ledger</h3>
+                    <button id="exportBtn" style="width: auto; padding: 8px 15px; background: var(--success); font-size: 13px; margin: 0;">⬇️ Export CSV</button>
+                </div>
+                
+                <div id="salesLedger" class="ledger-scroll">
+                    <p style="color: var(--text-light); font-size: 14px; text-align: center; margin-top: 20px;">No sales recorded yet.</p>
+                </div>
             </div>
 
             <!-- Current Inventory -->
             <div class="card">
-                <h3><i class="fas fa-chart-bar"></i> Current Inventory</h3>
-                <table>
-                    <thead><tr><th>Product</th><th>Price</th><th>Stock</th><th>Status</th></tr></thead>
-                    <tbody id="inventoryBody"></tbody>
-                </table>
+                <h3>📊 Current Inventory</h3>
+                <div class="ledger-scroll">
+                    <table>
+                        <thead><tr><th>Product</th><th>Price</th><th>Stock</th><th>Status</th></tr></thead>
+                        <tbody id="inventoryBody"></tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
@@ -87,6 +117,7 @@
         import { getAuth, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
         import { getFirestore, collection, addDoc, onSnapshot, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
+        // Your Firebase Config
         const firebaseConfig = {
             apiKey: "AIzaSyBDDcaOYBsPFv5-bOnUe_Z-fF82tqNr5xg",
             authDomain: "retailos-management--system.firebaseapp.com",
@@ -96,6 +127,7 @@
             appId: "1:1078114824015:web:2e3fb7d73279766b785f3a"
         };
 
+        // Initialize Firebase
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getFirestore(app);
@@ -113,10 +145,20 @@
                 document.body.appendChild(container);
             }
 
-            const icons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️' };
+            const icons = {
+                success: '✅',
+                error:   '❌',
+                warning: '⚠️',
+                info:    'ℹ️'
+            };
+
             const toast = document.createElement('div');
             toast.className = `toast toast-${type}`;
-            toast.innerHTML = `<span class="toast-icon">${icons[type] || icons.info}</span><span>${message}</span>`;
+            toast.innerHTML = `
+                <span class="toast-icon">${icons[type] || icons.info}</span>
+                <span>${message}</span>
+            `;
+
             container.appendChild(toast);
 
             setTimeout(() => {
@@ -125,6 +167,7 @@
             }, 3500);
         }
 
+        // Check Role to show Staff Management only for Admins
         onAuthStateChanged(auth, async (user) => {
             if(user) {
                 const userDoc = await getDoc(doc(db, "users", user.uid));
@@ -132,44 +175,144 @@
                     document.getElementById('staffCard').style.display = 'block';
                 }
             } else {
-                window.location.href = 'index.html';
+                window.location.href = 'login.html';
             }
         });
 
+        // ===== LIVE INVENTORY LISTENER =====
         onSnapshot(productsCol, (snapshot) => {
             const inventoryBody = document.getElementById('inventoryBody');
             inventoryBody.innerHTML = '';
             snapshot.forEach(doc => {
                 const data = doc.data();
-                let statusHTML = `<span class="badge badge-in">In Stock</span>`;
-                if (data.stock === 0) statusHTML = `<span class="badge badge-out">Out of Stock</span>`;
-                else if (data.stock <= 5) statusHTML = `<span class="badge badge-low">Low Stock</span>`;
+                let statusHTML = `<span class="badge badge-in">✅ In Stock</span>`;
+                if (data.stock === 0) statusHTML = `<span class="badge badge-out">❌ OUT</span>`;
+                else if (data.stock <= 5) statusHTML = `<span class="badge badge-low">⚠️ Low</span>`;
 
-                inventoryBody.innerHTML += `<tr><td>${data.name}</td><td>UGX ${data.price}</td><td style="font-weight:600;">${data.stock}</td><td>${statusHTML}</td></tr>`;
+                inventoryBody.innerHTML += `
+                    <tr>
+                        <td style="font-weight: 600; color: var(--primary);">${data.name}</td>
+                        <td>UGX ${data.price.toLocaleString()}</td>
+                        <td style="font-weight: bold;">${data.stock}</td>
+                        <td>${statusHTML}</td>
+                    </tr>
+                `;
             });
         });
+
+        // ===== LIVE SALES LEDGER (Grouped by Date) =====
+        let allSalesData = []; // Store for CSV export
 
         onSnapshot(salesCol, (snapshot) => {
-            const salesBody = document.getElementById('salesBody');
-            salesBody.innerHTML = '';
-            const salesArray = snapshot.docs.map(doc => doc.data()).reverse();
-            salesArray.slice(0, 10).forEach(data => {
-                let timeStr = data.timestamp ? data.timestamp.toDate().toLocaleTimeString() : "Just now";
-                salesBody.innerHTML += `<tr><td>${data.productName} (x${data.qty})</td><td style="font-weight:600; color:var(--success);">UGX ${data.total}</td><td style="font-size:12px; color:var(--text-light);">${timeStr}</td></tr>`;
+            allSalesData = snapshot.docs.map(doc => doc.data()).reverse();
+            const ledgerContainer = document.getElementById('salesLedger');
+            
+            if (allSalesData.length === 0) {
+                ledgerContainer.innerHTML = '<p style="color: var(--text-light); font-size: 14px; text-align: center; margin-top: 20px;">No sales recorded yet.</p>';
+                return;
+            }
+
+            ledgerContainer.innerHTML = '';
+            const groupedSales = {};
+
+            // Group sales by Date
+            allSalesData.forEach(sale => {
+                let dateStr = "Unknown Date";
+                let timeStr = "";
+                
+                if (sale.timestamp) {
+                    const dateObj = sale.timestamp.toDate();
+                    dateStr = dateObj.toLocaleDateString('en-GB', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+                    timeStr = dateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+                }
+
+                if (!groupedSales[dateStr]) {
+                    groupedSales[dateStr] = [];
+                }
+                groupedSales[dateStr].push({ ...sale, timeStr });
             });
+
+            // Render the grouped ledger
+            for (const [date, sales] of Object.entries(groupedSales)) {
+                let html = `<div style="margin-bottom: 20px;">
+                    <div class="ledger-date-header">📅 ${date}</div>
+                    <table class="ledger-table" style="font-size: 13px; margin-top: 0;">
+                        <thead>
+                            <tr>
+                                <th>Item</th>
+                                <th>Qty</th>
+                                <th>Unit Price</th>
+                                <th>Total</th>
+                                <th>Time</th>
+                            </tr>
+                        </thead>
+                        <tbody>`;
+
+                sales.forEach(sale => {
+                    const unitPrice = sale.total / sale.qty; // Calculate unit price
+                    html += `
+                        <tr>
+                            <td style="font-weight: 600; color: var(--primary);">${sale.productName}</td>
+                            <td>${sale.qty}</td>
+                            <td>UGX ${unitPrice.toLocaleString()}</td>
+                            <td style="font-weight: bold; color: var(--success);">UGX ${sale.total.toLocaleString()}</td>
+                            <td style="color: var(--text-light);">${sale.timeStr}</td>
+                        </tr>
+                    `;
+                });
+                html += `</tbody></table></div>`;
+                ledgerContainer.innerHTML += html;
+            }
         });
 
+        // ===== EXPORT TO CSV FUNCTION =====
+        document.getElementById('exportBtn').addEventListener('click', () => {
+            if (allSalesData.length === 0) {
+                showToast("No sales data to export.", "warning");
+                return;
+            }
+
+            // CSV Header
+            let csvContent = "Date,Time,Product Name,Quantity,Unit Price (UGX),Total Price (UGX)\n";
+
+            // Loop through all sales and format rows
+            allSalesData.forEach(sale => {
+                let dateStr = "N/A", timeStr = "N/A";
+                if (sale.timestamp) {
+                    const d = sale.timestamp.toDate();
+                    dateStr = d.toLocaleDateString('en-GB'); // DD/MM/YYYY
+                    timeStr = d.toLocaleTimeString('en-US');
+                }
+                const unitPrice = sale.total / sale.qty;
+                csvContent += `${dateStr},${timeStr},"${sale.productName}",${sale.qty},${unitPrice},${sale.total}\n`;
+            });
+
+            // Create file and trigger download
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.setAttribute("href", url);
+            link.setAttribute("download", `Hilda_Sales_Report_${new Date().toLocaleDateString('en-GB').replace(/\//g, '-')}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            showToast("Sales report downloaded successfully!", "success");
+        });
+
+        // ===== LIVE STAFF LISTENER =====
         onSnapshot(usersCol, (snapshot) => {
             const staffBody = document.getElementById('staffBody');
             staffBody.innerHTML = '';
             snapshot.forEach(doc => {
                 const data = doc.data();
                 if(data.role === 'attendant') {
-                    staffBody.innerHTML += `<tr><td>${data.email}</td><td><span class="badge badge-low">Attendant</span></td></tr>`;
+                    staffBody.innerHTML += `<tr><td>${data.email}</td><td><span style="color: #f39c12; font-weight:bold;">Attendant</span></td></tr>`;
                 }
             });
         });
 
+        // ===== ADD PRODUCT FUNCTION =====
         document.getElementById('saveProductBtn').addEventListener('click', async () => {
             const name = document.getElementById('pName').value.trim();
             const price = parseInt(document.getElementById('pPrice').value);
@@ -192,7 +335,7 @@
                     document.getElementById('qrCodeContainer').innerHTML = '';
                     new QRCode(document.getElementById('qrCodeContainer'), { text: qrId, width: 150, height: 150 });
                 } catch (qrError) {
-                    document.getElementById('qrCodeContainer').innerHTML = `<p style="color:var(--danger);">QR ID: <b>${qrId}</b> (QR drawing failed)</p>`;
+                    document.getElementById('qrCodeContainer').innerHTML = `<p style="color:red;">QR ID: <b>${qrId}</b> (QR drawing failed)</p>`;
                 }
                 
                 showToast(`Product "${name}" added successfully!`, "success");
@@ -202,11 +345,12 @@
             } catch (e) { 
                 showToast("Error saving product: " + e.message, "error"); 
             } finally {
-                btn.innerHTML = '<i class="fas fa-save"></i> Save & Generate QR';
+                btn.textContent = "Save & Generate QR";
                 btn.disabled = false;
             }
         });
 
+        // ===== ADD STAFF FUNCTION =====
         document.getElementById('addStaffBtn').addEventListener('click', async () => {
             const email = document.getElementById('staffEmail').value.trim();
             const password = document.getElementById('staffPassword').value;
@@ -221,6 +365,7 @@
             btn.disabled = true;
 
             try {
+                // Initialize secondary app to create user without logging out current admin
                 const secondaryApp = initializeApp(firebaseConfig, "Secondary");
                 const secondaryAuth = getAuth(secondaryApp);
                 const userCredential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
@@ -234,13 +379,14 @@
             } catch (e) { 
                 showToast("Error adding staff: " + e.message, "error"); 
             } finally {
-                btn.innerHTML = '<i class="fas fa-user-plus"></i> Add Attendant';
+                btn.textContent = "Add Attendant";
                 btn.disabled = false;
             }
         });
 
+        // ===== LOGOUT =====
         document.getElementById('logoutBtn').addEventListener('click', () => {
-            signOut(auth).then(() => { window.location.href = 'index.html'; });
+            signOut(auth).then(() => { window.location.href = 'login.html'; });
         });
     </script>
 </body>
