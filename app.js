@@ -53,26 +53,27 @@ if (loginForm) {
                 // Fallback if user exists in Auth but not in Firestore
                 errorDiv.textContent = "User account not fully set up. Contact Admin.";
                 await signOut(auth);
-                loginBtn.textContent = "Secure Login";
+                loginBtn.textContent = "Sign In";
             }
         } catch (error) {
             errorDiv.textContent = "Login failed: " + error.message;
-            loginBtn.textContent = "Secure Login";
+            loginBtn.textContent = "Sign In";
         }
     });
 }
 
 // --- PAGE PROTECTION & NAVIGATION ---
-const currentPage = window.location.pathname.split('/').pop();
+const currentPage = window.location.pathname.split('/').pop() || 'index.html';
 
 onAuthStateChanged(auth, async (user) => {
     if (!user) {
-        if (currentPage !== 'login.html' && currentPage !== '') {
-            window.location.href = 'login.html'; // Kick out if not logged in
+        // If not logged in, kick out to index.html (the login page)
+        if (currentPage !== 'index.html' && currentPage !== '') {
+            window.location.href = 'index.html'; 
         }
     } else {
         // If they are logged in, verify their role before letting them view a page
-        if (currentPage === 'login.html') {
+        if (currentPage === 'index.html' || currentPage === '') {
             const userDoc = await getDoc(doc(db, "users", user.uid));
             if(userDoc.exists() && userDoc.data().role === 'admin') {
                 window.location.href = 'admin-home.html';
@@ -96,7 +97,7 @@ const logoutBtn = document.getElementById('logoutBtn');
 if (logoutBtn) {
     logoutBtn.addEventListener('click', () => {
         signOut(auth).then(() => {
-            window.location.href = 'login.html';
+            window.location.href = 'index.html';
         });
     });
 }
