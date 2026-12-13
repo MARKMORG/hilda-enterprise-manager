@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Manage Store | Hilda Enterprise</title>
     <link rel="stylesheet" href="style.css">
-    <!-- QR Code Library -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         .ledger-scroll {
@@ -43,7 +42,7 @@
         </div>
 
         <div class="grid">
-            <!-- Add Product Section (Admin) -->
+            <!-- Add Product Section -->
             <div class="card">
                 <h3>📦 Add New Product</h3>
                 <div class="form-group">
@@ -85,7 +84,6 @@
             </div>
         </div>
 
-        <!-- Sales Ledger + Inventory -->
         <div class="grid" style="margin-top: 20px;">
             <!-- Sales Ledger -->
             <div class="card">
@@ -144,7 +142,6 @@
 
         let currentUserEmail = "";
 
-        // ===== TOAST =====
         function showToast(message, type = 'success') {
             let container = document.querySelector('.toast-container');
             if (!container) {
@@ -163,7 +160,6 @@
             }, 3500);
         }
 
-        // ===== ROLE CHECK =====
         onAuthStateChanged(auth, async (user) => {
             if (user) {
                 currentUserEmail = user.email;
@@ -176,7 +172,7 @@
             }
         });
 
-        // ===== LIVE INVENTORY (with Added By) =====
+        // LIVE INVENTORY (Shows "Added By")
         onSnapshot(productsCol, (snapshot) => {
             const inventoryBody = document.getElementById('inventoryBody');
             inventoryBody.innerHTML = '';
@@ -198,7 +194,7 @@
             });
         });
 
-        // ===== LIVE SALES LEDGER =====
+        // LIVE SALES LEDGER (Shows "Sold By")
         let allSalesData = [];
 
         onSnapshot(salesCol, (snapshot) => {
@@ -264,7 +260,6 @@
             }
         });
 
-        // ===== CSV EXPORT =====
         document.getElementById('exportBtn').addEventListener('click', () => {
             if (allSalesData.length === 0) {
                 showToast("No sales data to export.", "warning");
@@ -301,7 +296,6 @@
             showToast("Sales report downloaded successfully!", "success");
         });
 
-        // ===== LIVE STAFF LIST =====
         onSnapshot(usersCol, (snapshot) => {
             const staffBody = document.getElementById('staffBody');
             staffBody.innerHTML = '';
@@ -313,7 +307,6 @@
             });
         });
 
-        // ===== ADD PRODUCT (ADMIN) =====
         document.getElementById('saveProductBtn').addEventListener('click', async () => {
             const name = document.getElementById('pName').value.trim();
             const price = parseInt(document.getElementById('pPrice').value);
@@ -359,7 +352,6 @@
             }
         });
 
-        // ===== ADD STAFF =====
         document.getElementById('addStaffBtn').addEventListener('click', async () => {
             const email = document.getElementById('staffEmail').value.trim();
             const password = document.getElementById('staffPassword').value;
@@ -392,7 +384,6 @@
             }
         });
 
-        // ===== LOGOUT =====
         document.getElementById('logoutBtn').addEventListener('click', () => {
             signOut(auth).then(() => { window.location.href = 'login.html'; });
         });
