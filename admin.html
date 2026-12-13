@@ -8,7 +8,6 @@
     <!-- QR Code Library -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
-        /* Extra CSS specifically for the Ledger */
         .ledger-scroll {
             max-height: 450px;
             overflow-y: auto;
@@ -17,7 +16,7 @@
         .ledger-scroll::-webkit-scrollbar { width: 6px; }
         .ledger-scroll::-webkit-scrollbar-track { background: var(--bg); border-radius: 4px; }
         .ledger-scroll::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 4px; }
-        
+
         .ledger-date-header {
             background: var(--bg);
             padding: 8px 12px;
@@ -74,9 +73,9 @@
                     <label>Temporary Password</label>
                     <input type="text" id="staffPassword" placeholder="Min 6 characters">
                 </div>
-                
+
                 <button id="addStaffBtn" style="background: #D97706; margin-bottom: 20px;">Add Attendant</button>
-                
+
                 <table style="margin-top: 20px;">
                     <thead>
                         <tr><th>Email</th><th>Role</th></tr>
@@ -86,6 +85,7 @@
             </div>
         </div>
 
+        <!-- Sales Ledger + Inventory (existing) -->
         <div class="grid" style="margin-top: 20px;">
             <!-- Sales Ledger -->
             <div class="card">
@@ -93,7 +93,7 @@
                     <h3 style="border: none; padding: 0; margin: 0;">🧾 Sales Ledger</h3>
                     <button id="exportBtn" style="width: auto; padding: 8px 15px; background: var(--success); font-size: 13px; margin: 0;">⬇️ Export CSV</button>
                 </div>
-                
+
                 <div id="salesLedger" class="ledger-scroll">
                     <p style="color: var(--text-light); font-size: 14px; text-align: center; margin-top: 20px;">No sales recorded yet.</p>
                 </div>
@@ -110,6 +110,30 @@
                 </div>
             </div>
         </div>
+
+        <!-- NEW: Stock Additions Log -->
+        <div class="grid" style="margin-top: 20px;">
+            <div class="card" style="grid-column: 1 / -1;">
+                <h3>📥 Stock Additions (Restocks by Workers)</h3>
+                <div class="ledger-scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Product</th>
+                                <th>Qty Added</th>
+                                <th>Previous Stock</th>
+                                <th>New Stock</th>
+                                <th>Added By</th>
+                                <th>Time</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stockAddBody">
+                            <tr><td colspan="6" style="text-align:center; color:var(--text-light);">No stock additions yet.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script type="module">
@@ -117,7 +141,6 @@
         import { getAuth, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
         import { getFirestore, collection, addDoc, onSnapshot, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-        // Your Firebase Config
         const firebaseConfig = {
             apiKey: "AIzaSyBDDcaOYBsPFv5-bOnUe_Z-fF82tqNr5xg",
             authDomain: "retailos-management--system.firebaseapp.com",
@@ -127,7 +150,6 @@
             appId: "1:1078114824015:web:2e3fb7d73279766b785f3a"
         };
 
-        // Initialize Firebase
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getFirestore(app);
@@ -135,8 +157,9 @@
         const productsCol = collection(db, "products");
         const salesCol = collection(db, "sales");
         const usersCol = collection(db, "users");
+        const stockAddCol = collection(db, "stock_additions");
 
-        // ===== TOAST NOTIFICATION SYSTEM =====
+        // ===== TOAST =====
         function showToast(message, type = 'success') {
             let container = document.querySelector('.toast-container');
             if (!container) {
@@ -144,34 +167,22 @@
                 container.className = 'toast-container';
                 document.body.appendChild(container);
             }
-
-            const icons = {
-                success: '✅',
-                error:   '❌',
-                warning: '⚠️',
-                info:    'ℹ️'
-            };
-
+            const icons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️' };
             const toast = document.createElement('div');
             toast.className = `toast toast-${type}`;
-            toast.innerHTML = `
-                <span class="toast-icon">${icons[type] || icons.info}</span>
-                <span>${message}</span>
-            `;
-
+            toast.innerHTML = `<span class="toast-icon">${icons[type] || icons.info}</span><span>${message}</span>`;
             container.appendChild(toast);
-
             setTimeout(() => {
                 toast.classList.add('removing');
                 setTimeout(() => toast.remove(), 300);
             }, 3500);
         }
 
-        // Check Role to show Staff Management only for Admins
+        // ===== ROLE CHECK =====
         onAuthStateChanged(auth, async (user) => {
-            if(user) {
+            if (user) {
                 const userDoc = await getDoc(doc(db, "users", user.uid));
-                if(userDoc.exists() && userDoc.data().role === 'admin') {
+                if (userDoc.exists() && userDoc.data().role === 'admin') {
                     document.getElementById('staffCard').style.display = 'block';
                 }
             } else {
@@ -179,7 +190,7 @@
             }
         });
 
-        // ===== LIVE INVENTORY LISTENER =====
+        // ===== LIVE INVENTORY =====
         onSnapshot(productsCol, (snapshot) => {
             const inventoryBody = document.getElementById('inventoryBody');
             inventoryBody.innerHTML = '';
@@ -200,13 +211,13 @@
             });
         });
 
-        // ===== LIVE SALES LEDGER (Grouped by Date) =====
-        let allSalesData = []; // Store for CSV export
+        // ===== LIVE SALES LEDGER (with Seller + Stock Status) =====
+        let allSalesData = [];
 
         onSnapshot(salesCol, (snapshot) => {
             allSalesData = snapshot.docs.map(doc => doc.data()).reverse();
             const ledgerContainer = document.getElementById('salesLedger');
-            
+
             if (allSalesData.length === 0) {
                 ledgerContainer.innerHTML = '<p style="color: var(--text-light); font-size: 14px; text-align: center; margin-top: 20px;">No sales recorded yet.</p>';
                 return;
@@ -215,24 +226,20 @@
             ledgerContainer.innerHTML = '';
             const groupedSales = {};
 
-            // Group sales by Date
             allSalesData.forEach(sale => {
                 let dateStr = "Unknown Date";
                 let timeStr = "";
-                
+
                 if (sale.timestamp) {
                     const dateObj = sale.timestamp.toDate();
                     dateStr = dateObj.toLocaleDateString('en-GB', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
                     timeStr = dateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
                 }
 
-                if (!groupedSales[dateStr]) {
-                    groupedSales[dateStr] = [];
-                }
+                if (!groupedSales[dateStr]) groupedSales[dateStr] = [];
                 groupedSales[dateStr].push({ ...sale, timeStr });
             });
 
-            // Render the grouped ledger
             for (const [date, sales] of Object.entries(groupedSales)) {
                 let html = `<div style="margin-bottom: 20px;">
                     <div class="ledger-date-header">📅 ${date}</div>
@@ -243,19 +250,27 @@
                                 <th>Qty</th>
                                 <th>Unit Price</th>
                                 <th>Total</th>
+                                <th>Sold By</th>
+                                <th>Stock After</th>
                                 <th>Time</th>
                             </tr>
                         </thead>
                         <tbody>`;
 
                 sales.forEach(sale => {
-                    const unitPrice = sale.total / sale.qty; // Calculate unit price
+                    const unitPrice = sale.unitPrice !== undefined ? sale.unitPrice : (sale.total / sale.qty);
+                    const stockAfter = sale.remainingStockAfterSale !== undefined
+                        ? `<span class="badge ${sale.wasOutOfStock ? 'badge-out' : 'badge-in'}">${sale.wasOutOfStock ? 'OUT' : sale.remainingStockAfterSale}</span>`
+                        : `<span style="color:var(--text-light);">N/A</span>`;
+
                     html += `
                         <tr>
                             <td style="font-weight: 600; color: var(--primary);">${sale.productName}</td>
                             <td>${sale.qty}</td>
                             <td>UGX ${unitPrice.toLocaleString()}</td>
                             <td style="font-weight: bold; color: var(--success);">UGX ${sale.total.toLocaleString()}</td>
+                            <td style="color: var(--text-light); font-size:12px;">${sale.soldBy || '-'}</td>
+                            <td>${stockAfter}</td>
                             <td style="color: var(--text-light);">${sale.timeStr}</td>
                         </tr>
                     `;
@@ -265,29 +280,31 @@
             }
         });
 
-        // ===== EXPORT TO CSV FUNCTION =====
+        // ===== CSV EXPORT (with new columns) =====
         document.getElementById('exportBtn').addEventListener('click', () => {
             if (allSalesData.length === 0) {
                 showToast("No sales data to export.", "warning");
                 return;
             }
 
-            // CSV Header
-            let csvContent = "Date,Time,Product Name,Quantity,Unit Price (UGX),Total Price (UGX)\n";
+            let csvContent = "Date,Time,Product Name,QR ID,Quantity,Unit Price (UGX),Total (UGX),Sold By,Remaining Stock,Stock Status\n";
 
-            // Loop through all sales and format rows
             allSalesData.forEach(sale => {
                 let dateStr = "N/A", timeStr = "N/A";
                 if (sale.timestamp) {
                     const d = sale.timestamp.toDate();
-                    dateStr = d.toLocaleDateString('en-GB'); // DD/MM/YYYY
+                    dateStr = d.toLocaleDateString('en-GB');
                     timeStr = d.toLocaleTimeString('en-US');
                 }
-                const unitPrice = sale.total / sale.qty;
-                csvContent += `${dateStr},${timeStr},"${sale.productName}",${sale.qty},${unitPrice},${sale.total}\n`;
+                const unit = sale.unitPrice !== undefined ? sale.unitPrice : (sale.total / sale.qty);
+                const remaining = sale.remainingStockAfterSale !== undefined ? sale.remainingStockAfterSale : "N/A";
+                const status = sale.wasOutOfStock ? "OUT OF STOCK" : "IN STOCK";
+                const seller = (sale.soldBy || "N/A").replace(/"/g, '""');
+                const pname = (sale.productName || "").replace(/"/g, '""');
+
+                csvContent += `${dateStr},${timeStr},"${pname}","${sale.qrId || ''}",${sale.qty},${unit},${sale.total},"${seller}",${remaining},${status}\n`;
             });
 
-            // Create file and trigger download
             const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
@@ -296,23 +313,51 @@
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            
+
             showToast("Sales report downloaded successfully!", "success");
         });
 
-        // ===== LIVE STAFF LISTENER =====
+        // ===== LIVE STAFF LIST =====
         onSnapshot(usersCol, (snapshot) => {
             const staffBody = document.getElementById('staffBody');
             staffBody.innerHTML = '';
             snapshot.forEach(doc => {
                 const data = doc.data();
-                if(data.role === 'attendant') {
+                if (data.role === 'attendant') {
                     staffBody.innerHTML += `<tr><td>${data.email}</td><td><span style="color: #f39c12; font-weight:bold;">Attendant</span></td></tr>`;
                 }
             });
         });
 
-        // ===== ADD PRODUCT FUNCTION =====
+        // ===== LIVE STOCK ADDITIONS =====
+        onSnapshot(stockAddCol, (snapshot) => {
+            const body = document.getElementById('stockAddBody');
+            if (snapshot.empty) {
+                body.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-light);">No stock additions yet.</td></tr>`;
+                return;
+            }
+            body.innerHTML = '';
+            const rows = snapshot.docs.map(d => d.data()).reverse().slice(0, 100);
+            rows.forEach(a => {
+                let timeStr = "N/A";
+                if (a.timestamp) {
+                    const d = a.timestamp.toDate();
+                    timeStr = d.toLocaleString('en-GB');
+                }
+                body.innerHTML += `
+                    <tr>
+                        <td style="font-weight:600; color:var(--primary);">${a.productName}</td>
+                        <td style="color:var(--success); font-weight:bold;">+${a.qtyAdded}</td>
+                        <td>${a.previousStock ?? '?'}</td>
+                        <td style="font-weight:bold;">${a.newStock}</td>
+                        <td style="color:var(--text-light); font-size:12px;">${a.addedBy || '-'}</td>
+                        <td style="color:var(--text-light);">${timeStr}</td>
+                    </tr>
+                `;
+            });
+        });
+
+        // ===== ADD PRODUCT =====
         document.getElementById('saveProductBtn').addEventListener('click', async () => {
             const name = document.getElementById('pName').value.trim();
             const price = parseInt(document.getElementById('pPrice').value);
@@ -330,32 +375,32 @@
 
             try {
                 await addDoc(productsCol, { name, price, stock, qrId });
-                
+
                 try {
                     document.getElementById('qrCodeContainer').innerHTML = '';
                     new QRCode(document.getElementById('qrCodeContainer'), { text: qrId, width: 150, height: 150 });
                 } catch (qrError) {
                     document.getElementById('qrCodeContainer').innerHTML = `<p style="color:red;">QR ID: <b>${qrId}</b> (QR drawing failed)</p>`;
                 }
-                
+
                 showToast(`Product "${name}" added successfully!`, "success");
                 document.getElementById('pName').value = '';
                 document.getElementById('pPrice').value = '';
                 document.getElementById('pStock').value = '';
-            } catch (e) { 
-                showToast("Error saving product: " + e.message, "error"); 
+            } catch (e) {
+                showToast("Error saving product: " + e.message, "error");
             } finally {
                 btn.textContent = "Save & Generate QR";
                 btn.disabled = false;
             }
         });
 
-        // ===== ADD STAFF FUNCTION =====
+        // ===== ADD STAFF =====
         document.getElementById('addStaffBtn').addEventListener('click', async () => {
             const email = document.getElementById('staffEmail').value.trim();
             const password = document.getElementById('staffPassword').value;
 
-            if(!email || password.length < 6) {
+            if (!email || password.length < 6) {
                 showToast("Enter a valid email and password (min 6 characters).", "warning");
                 return;
             }
@@ -365,19 +410,18 @@
             btn.disabled = true;
 
             try {
-                // Initialize secondary app to create user without logging out current admin
                 const secondaryApp = initializeApp(firebaseConfig, "Secondary");
                 const secondaryAuth = getAuth(secondaryApp);
                 const userCredential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
-                
+
                 await setDoc(doc(db, "users", userCredential.user.uid), { email: email, role: "attendant" });
                 await deleteApp(secondaryApp);
 
                 showToast(`Attendant ${email} added successfully!`, "success");
                 document.getElementById('staffEmail').value = '';
                 document.getElementById('staffPassword').value = '';
-            } catch (e) { 
-                showToast("Error adding staff: " + e.message, "error"); 
+            } catch (e) {
+                showToast("Error adding staff: " + e.message, "error");
             } finally {
                 btn.textContent = "Add Attendant";
                 btn.disabled = false;
