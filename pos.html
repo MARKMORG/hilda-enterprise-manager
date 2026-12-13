@@ -19,8 +19,8 @@
             <button id="logoutBtn" class="logout-btn"><i class="fas fa-sign-out-alt"></i> Logout</button>
         </div>
 
-        <!-- PROCESS SALE CARD -->
-        <div class="card" style="text-align: center; max-width: 700px; margin: 0 auto;">
+        <!-- 1. SALE TERMINAL -->
+        <div class="card" style="text-align: center; max-width: 700px; margin: 0 auto 25px auto;">
             <h3 style="justify-content: center; border:none; margin-bottom: 10px;"><i class="fas fa-barcode"></i> Scan Product</h3>
             
             <div id="reader" style="width: 100%; max-width: 400px; margin: 0 auto 20px auto; border-radius: 12px; overflow: hidden; display: none;"></div>
@@ -44,9 +44,9 @@
             <button class="pos-btn btn-cash" onclick="window.processSale()" style="max-width: 400px; margin: 0 auto; display: block;"><i class="fas fa-money-bill-wave"></i> Complete Cash Sale</button>
         </div>
 
-        <!-- NEW: ATTENDANT ADD PRODUCT CARD -->
-        <div class="card" style="max-width: 700px; margin: 25px auto 0 auto;">
-            <h3><i class="fas fa-box-open"></i> Add New Product (Attendant)</h3>
+        <!-- 2. ADD NEW PRODUCT (ATTENDANT) -->
+        <div class="card" style="max-width: 700px; margin: 0 auto;">
+            <h3><i class="fas fa-box-open"></i> Add New Product</h3>
             <p style="color:var(--text-light); font-size:13px; margin-bottom:15px; text-align:center;">
                 Use this form to add new items to the system while the Admin is away.
             </p>
@@ -182,7 +182,7 @@
             }
         }
 
-        // ===== PROCESS SALE (transaction-based) =====
+        // ===== PROCESS SALE =====
         window.processSale = async () => {
             if (!currentProduct) {
                 showToast("Please scan a valid product first.", "warning");
@@ -210,10 +210,8 @@
 
                     const newStock = stockNow - qty;
 
-                    // 1. Deduct stock
                     tx.update(pRef, { stock: newStock });
 
-                    // 2. Create sale record
                     const sRef = doc(collection(db, "sales"));
                     tx.set(sRef, {
                         productId: productId,
@@ -242,7 +240,7 @@
             }
         };
 
-        // ===== ATTENDANT ADD PRODUCT =====
+        // ===== ADD PRODUCT =====
         window.addProductAttendant = async () => {
             const name = document.getElementById('attPName').value.trim();
             const price = parseInt(document.getElementById('attPPrice').value);
