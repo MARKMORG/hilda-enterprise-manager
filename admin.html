@@ -43,7 +43,7 @@
         </div>
 
         <div class="grid">
-            <!-- Add Product Section -->
+            <!-- Add Product Section (Admin) -->
             <div class="card">
                 <h3>📦 Add New Product</h3>
                 <div class="form-group">
@@ -85,7 +85,7 @@
             </div>
         </div>
 
-        <!-- Sales Ledger + Inventory (existing) -->
+        <!-- Sales Ledger + Inventory -->
         <div class="grid" style="margin-top: 20px;">
             <!-- Sales Ledger -->
             <div class="card">
@@ -104,32 +104,16 @@
                 <h3>📊 Current Inventory</h3>
                 <div class="ledger-scroll">
                     <table>
-                        <thead><tr><th>Product</th><th>Price</th><th>Stock</th><th>Status</th></tr></thead>
-                        <tbody id="inventoryBody"></tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <!-- NEW: Stock Additions Log -->
-        <div class="grid" style="margin-top: 20px;">
-            <div class="card" style="grid-column: 1 / -1;">
-                <h3>📥 Stock Additions (Restocks by Workers)</h3>
-                <div class="ledger-scroll">
-                    <table>
                         <thead>
                             <tr>
                                 <th>Product</th>
-                                <th>Qty Added</th>
-                                <th>Previous Stock</th>
-                                <th>New Stock</th>
+                                <th>Price</th>
+                                <th>Stock</th>
+                                <th>Status</th>
                                 <th>Added By</th>
-                                <th>Time</th>
                             </tr>
                         </thead>
-                        <tbody id="stockAddBody">
-                            <tr><td colspan="6" style="text-align:center; color:var(--text-light);">No stock additions yet.</td></tr>
-                        </tbody>
+                        <tbody id="inventoryBody"></tbody>
                     </table>
                 </div>
             </div>
@@ -139,7 +123,7 @@
     <script type="module">
         import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getAuth, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-        import { getFirestore, collection, addDoc, onSnapshot, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, onSnapshot, doc, setDoc, getDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyBDDcaOYBsPFv5-bOnUe_Z-fF82tqNr5xg",
@@ -157,7 +141,8 @@
         const productsCol = collection(db, "products");
         const salesCol = collection(db, "sales");
         const usersCol = collection(db, "users");
-        const stockAddCol = collection(db, "stock_additions");
+
+        let currentUserEmail = "";
 
         // ===== TOAST =====
         function showToast(message, type = 'success') {
@@ -181,6 +166,7 @@
         // ===== ROLE CHECK =====
         onAuthStateChanged(auth, async (user) => {
             if (user) {
+                currentUserEmail = user.email;
                 const userDoc = await getDoc(doc(db, "users", user.uid));
                 if (userDoc.exists() && userDoc.data().role === 'admin') {
                     document.getElementById('staffCard').style.display = 'block';
@@ -190,7 +176,7 @@
             }
         });
 
-        // ===== LIVE INVENTORY =====
+        // ===== LIVE INVENTORY (with Added By) =====
         onSnapshot(productsCol, (snapshot) => {
             const inventoryBody = document.getElementById('inventoryBody');
             inventoryBody.innerHTML = '';
@@ -206,12 +192,13 @@
                         <td>UGX ${data.price.toLocaleString()}</td>
                         <td style="font-weight: bold;">${data.stock}</td>
                         <td>${statusHTML}</td>
+                        <td style="font-size:11px; color:var(--text-light);">${data.addedBy || 'Admin'}</td>
                     </tr>
                 `;
             });
         });
 
-        // ===== LIVE SALES LEDGER (with Seller + Stock Status) =====
+        // ===== LIVE SALES LEDGER =====
         let allSalesData = [];
 
         onSnapshot(salesCol, (snapshot) => {
@@ -248,7 +235,6 @@
                             <tr>
                                 <th>Item</th>
                                 <th>Qty</th>
-                                <th>Unit Price</th>
                                 <th>Total</th>
                                 <th>Sold By</th>
                                 <th>Stock After</th>
@@ -258,7 +244,6 @@
                         <tbody>`;
 
                 sales.forEach(sale => {
-                    const unitPrice = sale.unitPrice !== undefined ? sale.unitPrice : (sale.total / sale.qty);
                     const stockAfter = sale.remainingStockAfterSale !== undefined
                         ? `<span class="badge ${sale.wasOutOfStock ? 'badge-out' : 'badge-in'}">${sale.wasOutOfStock ? 'OUT' : sale.remainingStockAfterSale}</span>`
                         : `<span style="color:var(--text-light);">N/A</span>`;
@@ -267,7 +252,6 @@
                         <tr>
                             <td style="font-weight: 600; color: var(--primary);">${sale.productName}</td>
                             <td>${sale.qty}</td>
-                            <td>UGX ${unitPrice.toLocaleString()}</td>
                             <td style="font-weight: bold; color: var(--success);">UGX ${sale.total.toLocaleString()}</td>
                             <td style="color: var(--text-light); font-size:12px;">${sale.soldBy || '-'}</td>
                             <td>${stockAfter}</td>
@@ -280,7 +264,7 @@
             }
         });
 
-        // ===== CSV EXPORT (with new columns) =====
+        // ===== CSV EXPORT =====
         document.getElementById('exportBtn').addEventListener('click', () => {
             if (allSalesData.length === 0) {
                 showToast("No sales data to export.", "warning");
@@ -329,35 +313,7 @@
             });
         });
 
-        // ===== LIVE STOCK ADDITIONS =====
-        onSnapshot(stockAddCol, (snapshot) => {
-            const body = document.getElementById('stockAddBody');
-            if (snapshot.empty) {
-                body.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-light);">No stock additions yet.</td></tr>`;
-                return;
-            }
-            body.innerHTML = '';
-            const rows = snapshot.docs.map(d => d.data()).reverse().slice(0, 100);
-            rows.forEach(a => {
-                let timeStr = "N/A";
-                if (a.timestamp) {
-                    const d = a.timestamp.toDate();
-                    timeStr = d.toLocaleString('en-GB');
-                }
-                body.innerHTML += `
-                    <tr>
-                        <td style="font-weight:600; color:var(--primary);">${a.productName}</td>
-                        <td style="color:var(--success); font-weight:bold;">+${a.qtyAdded}</td>
-                        <td>${a.previousStock ?? '?'}</td>
-                        <td style="font-weight:bold;">${a.newStock}</td>
-                        <td style="color:var(--text-light); font-size:12px;">${a.addedBy || '-'}</td>
-                        <td style="color:var(--text-light);">${timeStr}</td>
-                    </tr>
-                `;
-            });
-        });
-
-        // ===== ADD PRODUCT =====
+        // ===== ADD PRODUCT (ADMIN) =====
         document.getElementById('saveProductBtn').addEventListener('click', async () => {
             const name = document.getElementById('pName').value.trim();
             const price = parseInt(document.getElementById('pPrice').value);
@@ -374,7 +330,15 @@
             btn.disabled = true;
 
             try {
-                await addDoc(productsCol, { name, price, stock, qrId });
+                await addDoc(productsCol, { 
+                    name, 
+                    price, 
+                    stock, 
+                    qrId,
+                    addedBy: currentUserEmail,
+                    addedByRole: 'admin',
+                    timestamp: serverTimestamp()
+                });
 
                 try {
                     document.getElementById('qrCodeContainer').innerHTML = '';
