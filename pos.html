@@ -40,18 +40,42 @@
 
             <button class="pos-btn btn-cash" onclick="window.processSale()" style="max-width: 400px; margin: 0 auto; display: block;"><i class="fas fa-money-bill-wave"></i> Complete Cash Sale</button>
         </div>
+
+        <!-- ===== ADD STOCK (RESTOCK) CARD ===== -->
+        <div class="card" id="restockCard" style="max-width:700px; margin:25px auto 0 auto;">
+            <h3><i class="fas fa-boxes"></i> Add Stock</h3>
+            <p style="color:var(--text-light); font-size:13px; margin-bottom:15px; text-align:center;">
+                Scan or enter the QR ID of an existing product to add more stock.
+            </p>
+            <div class="form-group" style="max-width:400px; margin:0 auto 15px auto;">
+                <label>Product QR ID</label>
+                <input type="text" id="restockQr" placeholder="e.g. HILDA-12345" style="text-align:center;">
+            </div>
+            <div class="form-group" style="max-width:400px; margin:0 auto 20px auto;">
+                <label>Quantity to Add</label>
+                <input type="number" id="restockQty" value="1" min="1" style="text-align:center;">
+            </div>
+            <button onclick="window.addStock()" style="max-width:400px; margin:0 auto; display:block; background:var(--accent);">
+                <i class="fas fa-plus-circle"></i> Add Stock
+            </button>
+        </div>
     </div>
 
     <script type="module">
         import { db, auth } from './app.js';
-        import { collection, query, where, getDocs, addDoc, updateDoc, doc, increment, serverTimestamp, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { collection, query, where, getDocs, addDoc, updateDoc, doc, increment,
+                 serverTimestamp, getDoc, runTransaction }
+            from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
         import { signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
         const productsCol = collection(db, "products");
         const salesCol = collection(db, "sales");
+        const stockAddCol = collection(db, "stock_additions");
 
         let currentProduct = null;
         let html5QrCode = null;
+        let currentUserEmail = "";
+        let currentUserRole = "";
 
         // ===== TOAST SYSTEM =====
         function showToast(message, type = 'success') {
@@ -61,28 +85,29 @@
                 container.className = 'toast-container';
                 document.body.appendChild(container);
             }
-
             const icons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️' };
             const toast = document.createElement('div');
             toast.className = `toast toast-${type}`;
             toast.innerHTML = `<span class="toast-icon">${icons[type] || icons.info}</span><span>${message}</span>`;
             container.appendChild(toast);
-
             setTimeout(() => {
                 toast.classList.add('removing');
                 setTimeout(() => toast.remove(), 300);
             }, 3500);
         }
 
+        // ===== AUTH + ROLE NAV =====
         onAuthStateChanged(auth, async (user) => {
-            if(user) {
+            if (user) {
+                currentUserEmail = user.email;
                 const userDoc = await getDoc(doc(db, "users", user.uid));
-                const navArea = document.getElementById('navArea');
+                currentUserRole = userDoc.exists() ? userDoc.data().role : "attendant";
 
-                if(userDoc.exists() && userDoc.data().role === 'admin') {
+                const navArea = document.getElementById('navArea');
+                if (currentUserRole === 'admin') {
                     navArea.innerHTML = `<button onclick="window.location.href='admin-home.html'" style="width:auto; padding: 8px 15px; background: var(--text-light); margin:0; font-size:14px;"><i class="fas fa-arrow-left"></i> Back to Menu</button>`;
                 } else {
-                    navArea.innerHTML = `<button onclick="window.location.href='admin.html'" style="width:auto; padding: 8px 15px; background: var(--primary); margin:0; font-size:14px;"><i class="fas fa-boxes"></i> Manage Products</button>`;
+                    navArea.innerHTML = `<button onclick="window.location.href='pos.html'" style="width:auto; padding: 8px 15px; background: var(--primary); margin:0; font-size:14px;"><i class="fas fa-cash-register"></i> Sale Terminal</button>`;
                 }
             }
         });
@@ -91,6 +116,7 @@
             signOut(auth).then(() => { window.location.href = 'index.html'; });
         });
 
+        // ===== SCANNER =====
         window.startScanner = () => {
             document.getElementById('reader').style.display = 'block';
             document.getElementById('startScanBtn').style.display = 'none';
@@ -148,36 +174,53 @@
             }
         }
 
+        // ===== PROCESS SALE (transaction-based, records seller + remaining stock) =====
         window.processSale = async () => {
             if (!currentProduct) {
                 showToast("Please scan a valid product first.", "warning");
                 return;
             }
-
             const qty = parseInt(document.getElementById('qtyInput').value);
             if (isNaN(qty) || qty < 1) {
                 showToast("Please enter a valid quantity.", "warning");
                 return;
             }
-            if (qty > currentProduct.stock) {
-                showToast(`Not enough stock! Only ${currentProduct.stock} left.`, "error");
-                return;
-            }
 
+            const productId = currentProduct.id;
             const total = currentProduct.price * qty;
 
             try {
-                await addDoc(salesCol, {
-                    productName: currentProduct.name,
-                    qty: qty,
-                    total: total,
-                    type: "Cash",
-                    timestamp: serverTimestamp()
-                });
+                await runTransaction(db, async (tx) => {
+                    const pRef = doc(db, "products", productId);
+                    const pSnap = await tx.get(pRef);
+                    if (!pSnap.exists()) throw new Error("Product no longer exists.");
+                    const stockNow = pSnap.data().stock;
 
-                const productRef = doc(db, "products", currentProduct.id);
-                await updateDoc(productRef, {
-                    stock: increment(-qty)
+                    if (qty > stockNow) {
+                        throw new Error(`Not enough stock! Only ${stockNow} left.`);
+                    }
+
+                    const newStock = stockNow - qty;
+
+                    // 1. Deduct stock
+                    tx.update(pRef, { stock: newStock });
+
+                    // 2. Create sale record
+                    const sRef = doc(collection(db, "sales"));
+                    tx.set(sRef, {
+                        productId: productId,
+                        productName: currentProduct.name,
+                        qrId: currentProduct.qrId,
+                        qty: qty,
+                        unitPrice: currentProduct.price,
+                        total: total,
+                        type: "Cash",
+                        soldBy: currentUserEmail,
+                        soldByRole: currentUserRole,
+                        remainingStockAfterSale: newStock,
+                        wasOutOfStock: newStock === 0,
+                        timestamp: serverTimestamp()
+                    });
                 });
 
                 showToast(`Sale complete! ${currentProduct.name} x${qty} — UGX ${total}`, "success");
@@ -186,9 +229,59 @@
                 document.getElementById('qtyInput').value = '1';
                 document.getElementById('productInfo').style.display = 'none';
                 currentProduct = null;
-
             } catch (e) {
                 showToast("Sale failed: " + e.message, "error");
+            }
+        };
+
+        // ===== ADD STOCK (RESTOCK) =====
+        window.addStock = async () => {
+            const qr = document.getElementById('restockQr').value.trim();
+            const qty = parseInt(document.getElementById('restockQty').value);
+
+            if (!qr || isNaN(qty) || qty < 1) {
+                showToast("Enter a valid QR ID and quantity.", "warning");
+                return;
+            }
+
+            try {
+                const q = query(productsCol, where("qrId", "==", qr));
+                const snap = await getDocs(q);
+                if (snap.empty) {
+                    showToast("Product not found. Check the QR ID.", "warning");
+                    return;
+                }
+
+                const productDoc = snap.docs[0];
+                const productName = productDoc.data().name;
+
+                await runTransaction(db, async (tx) => {
+                    const pRef = doc(db, "products", productDoc.id);
+                    const pSnap = await tx.get(pRef);
+                    const currentStock = pSnap.data().stock;
+                    const newStock = currentStock + qty;
+
+                    tx.update(pRef, { stock: newStock });
+
+                    const aRef = doc(collection(db, "stock_additions"));
+                    tx.set(aRef, {
+                        productId: productDoc.id,
+                        productName: productName,
+                        qrId: qr,
+                        qtyAdded: qty,
+                        previousStock: currentStock,
+                        newStock: newStock,
+                        addedBy: currentUserEmail,
+                        addedByRole: currentUserRole,
+                        timestamp: serverTimestamp()
+                    });
+                });
+
+                showToast(`Added ${qty} units of ${productName}.`, "success");
+                document.getElementById('restockQr').value = '';
+                document.getElementById('restockQty').value = '1';
+            } catch (e) {
+                showToast("Restock failed: " + e.message, "error");
             }
         };
     </script>
